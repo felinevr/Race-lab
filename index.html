@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Race Lab – motorsportanalyse</title>
+<meta name="claude:search" content="Race Lab is een pagina voor motorsportanalyse. Je uploadt een of meerdere CSV- of JSON-bestanden met rondetijden, sectortijden, posities, snelheid, gas en rem; de pagina herkent de kolommen zelf en tekent grafieken met een tekstuele analyse. Grafieken zijn te kopiëren of te printen. Wit met zwart en een beetje neongroen-geel, vergelijkbaar met een telemetrie-dashboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--ink:#0a0a0a;--mut:#6b6b6b;--line:#e6e6e6;--acc:#c6f000;--bg:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background-image:linear-gradient(115deg,transparent 0 78%,rgba(198,240,0,.14) 78% 80%,transparent 80% 83%,rgba(198,240,0,.09) 83% 84%,transparent 84%);background-repeat:no-repeat;background-size:100% 320px}
+main{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:clamp(34px,8vw,56px);font-weight:900;letter-spacing:-.03em;margin:0;line-height:1}
+h1 span{background:var(--acc);padding:0 .12em}
+.sub{color:var(--mut);margin:10px 0 24px;max-width:560px}
+.drop{border:1.5px dashed #111;border-radius:14px;padding:26px 18px;text-align:center;background:#fff;cursor:pointer;transition:background .15s}
+.drop.on{background:#f6ffd0}
+.drop b{display:block;font-size:17px}
+.drop small{color:var(--mut)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+button,select{font:inherit}
+button{background:var(--ink);color:#fff;border:0;border-radius:999px;padding:8px 16px;cursor:pointer;font-weight:600}
+button.alt{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}
+button:hover{box-shadow:0 0 0 3px var(--acc)}
+select{border:1.5px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff;color:var(--ink);max-width:100%}
+.card{position:relative;border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;background:#fff}
+.card::before{content:"";position:absolute;left:18px;top:-1px;width:34px;height:4px;background:var(--acc)}
+.card h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin:0 0 12px;color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat small{color:var(--mut);display:block;font-size:12px}
+.stat b{font:700 22px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:-.02em}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px}
+.map label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
+.charts{display:grid;grid-template-columns:1fr;gap:14px}
+.chart{padding:12px 12px 8px}
+.chart canvas{width:100%;display:block}
+.chart .cp{position:absolute;right:12px;top:10px;padding:4px 11px;font-size:12px}
+ul.an{margin:0;padding-left:0;list-style:none}
+ul.an li{padding:8px 0 8px 22px;border-top:1px solid var(--line);position:relative}
+ul.an li:first-child{border-top:0}
+ul.an li::before{content:"";position:absolute;left:0;top:15px;width:10px;height:10px;background:var(--acc);border-radius:2px;transform:skewX(-20deg)}
+.zones{font:13px ui-monospace,Menlo,monospace;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px 16px}
+.msg{color:#b00020;margin:10px 0}
+.hide{display:none}
+@media(min-width:760px){.charts.two{grid-template-columns:1fr 1fr}}
+@media print{body{background:#fff}.noprint,.cp{display:none!important}.card{break-inside:avoid}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+<h1>RACE <span>LAB</span></h1>
+<p class="sub">Upload een of meerdere CSV- of JSON-bestanden met je racegegevens. De kolommen worden automatisch herkend en omgezet in grafieken en een analyse.</p>
+
+<div class="drop noprint" id="drop">
+<b>Kies of sleep een of meerdere CSV- of JSON-bestanden</b>
+<small>Rondetijd, sectoren, positie, snelheid, gas, rem, afstand, acceleratie</small>
+<input type="file" id="file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" multiple class="hide">
+</div>
+<div class="row noprint"><button class="alt" id="demo">Probeer met voorbeelddata</button></div>
+<div class="msg" id="err"></div>
+<div class="sub noprint" id="info" style="margin:6px 0"></div>
+
+<div id="out" class="hide">
+<div class="card noprint"><h2>Herkende kolommen</h2><div class="map" id="map"></div></div>
+<div class="card"><h2>Overzicht</h2><div class="stats" id="stats"></div></div>
+<div class="card"><h2>Analyse</h2><ul class="an" id="an"></ul></div>
+<div class="charts" id="c1"></div>
+<div id="tel" class="hide">
+<div class="row noprint"><label>Ronde voor telemetrie: <select id="lapsel"></select></label></div>
+<div class="card hide" id="zc"><h2>Remzones</h2><div class="zones" id="zones"></div></div>
+<div class="charts" id="c2"></div>
+</div>
+<p class="sub noprint">Printen of opslaan als PDF: gebruik Export → PDF bij dit artifact.</p>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const KEYS=[['lap','Ronde',[/^(lap|ronde|lapnr|lap_?n(o|r|um(ber)?))$/i]],
+['time','Rondetijd',[/lap.?time|rondetijd/i,/^time$/i]],
+['s1','Sector 1',[/^(s|sec|sect|sector)[ _]?1/i]],['s2','Sector 2',[/^(s|sec|sect|sector)[ _]?2/i]],['s3','Sector 3',[/^(s|sec|sect|sector)[ _]?3/i]],
+['pos','Positie',[/^(pos|position|positie|place|rank)/i]],
+['dist','Afstand',[/dist|afstand/i]],['spd','Snelheid',[/speed|snelheid|velocity|^v$|kmh|kph/i]],
+['thr','Gas',[/throttle|^gas|tps|^thr/i]],['brk','Rem',[/brake|brk|^rem/i]],['acc','Acceleratie',[/accel|^acc_?x$|^g[_ ]?(lon|long)|longg/i]]];
+let data=null,map={},laps=[],charts=[];
+
+function parseCSV(t){t=t.replace(/^\uFEFF/,'');const f=t.split(/\r?\n/)[0];
+const d=[';','\t',','].map(c=>[c,f.split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
+const rows=[];let r=[],c='',q=false;
+for(let i=0;i<t.length;i++){const ch=t[i];
+if(q){if(ch=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=ch}
+else if(ch=='"')q=true;else if(ch==d){r.push(c);c=''}
+else if(ch=='\n'||ch=='\r'){if(ch=='\r'&&t[i+1]=='\n')i++;r.push(c);c='';rows.push(r);r=[]}else c+=ch}
+if(c||r.length){r.push(c);rows.push(r)}
+const h=rows.shift().map(x=>x.trim());
+return{h,rows:rows.filter(x=>x.length>1).map(x=>Object.fromEntries(h.map((k,i)=>[k,x[i]])))}}
+
+function parseJSON(t){let j;t=t.trim();
+try{j=JSON.parse(t)}catch(e){try{j=t.split(String.fromCharCode(10)).filter(x=>x.trim()).map(x=>JSON.parse(x))}catch(e2){try{j=JSON.parse(t.split('NaN').join('null').split('Infinity').join('null'))}catch(e3){throw new Error('geen geldige JSON ('+e.message+')')}}}
+const P=v=>v==null||typeof v!='object',O=x=>!P(x)&&!Array.isArray(x);
+const rows=(v,own)=>{if(Array.isArray(v))return v.flatMap(x=>P(x)?[]:rows(x,own));
+const o={...own},K=[];
+for(const[k,x]of Object.entries(v)){
+if(P(x))o[k]=x;
+else if(Array.isArray(x)){if(x.length&&x.every(P)){if(x.length<=4)x.forEach((y,i)=>o[k.replace(/s$/i,'')+'_'+(i+1)]=y);else K.push(['c',k,x])}else K.push(['a',k,x])}
+else if(Object.values(x).every(P))Object.entries(x).forEach(([a,b])=>o[a in o?k+'.'+a:a]=b);
+else K.push(['o',k,x])}
+const C=K.filter(c=>c[0]=='c'),R=[];
+if(C.length){const n=Math.max(...C.map(c=>c[2].length));R.push(Array.from({length:n},(_,i)=>Object.assign({},o,Object.fromEntries(C.map(c=>[c[1],c[2][i]])))))}
+K.forEach(([f,k,x])=>{if(f=='a')R.push(rows(x,o));else if(f=='o'){const vs=Object.entries(x);R.push(vs.every(([,y])=>O(y))?vs.flatMap(([id,y])=>rows(y,{...o,key:id})):rows(x,o))}});
+return R.length?R.reduce((a,b)=>b.length>a.length?b:a):(Object.keys(o).length?[o]:[])};
+const rs=rows(j,{});
+if(!rs.length)throw new Error('geen tabelstructuur gevonden'+(O(j)?' (sleutels: '+Object.keys(j).slice(0,8).join(', ')+')':''));
+const hs=new Set();rs.forEach(r=>Object.keys(r).forEach(k=>hs.add(k)));
+return{h:[...hs],rows:rs}}
+const num=v=>v==null?NaN:parseFloat(String(v).trim().replace(',','.'));
+function pt(v){if(v==null)return NaN;const s=String(v).trim();
+if(s.includes(':'))return s.split(':').reduce((a,p)=>a*60+num(p),0);
+const n=num(s);return n>1000?n/1000:n}
+const fmt=t=>{if(!isFinite(t))return'–';const m=Math.floor(t/60),s=t-m*60;return(m?m+':'+(s<10?'0':''):'')+s.toFixed(3)}
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+
+function detect(h){const m={};KEYS.forEach(([k,,res])=>{for(const re of res){const f=h.find(x=>re.test(x)&&!Object.values(m).includes(x));if(f){m[k]=f;break}}});return m}
+
+function load(text){$('#err').textContent='';
+try{data=['[','{'].includes(text.trim()[0])?parseJSON(text):parseCSV(text);if(data.h.length<2||!data.rows.length)throw new Error('te weinig kolommen of rijen gevonden')}
+catch(e){$('#err').textContent='Dit bestand kon niet worden gelezen'+(e&&e.message?': '+e.message:'.');return}
+map=detect(data.h);$('#out').classList.remove('hide');drawMap();run()}
+
+function drawMap(){const el=$('#map');el.innerHTML='';
+KEYS.forEach(([k,l])=>{const lb=document.createElement('label');lb.textContent=l;const s=document.createElement('select');
+s.innerHTML='<option value="">– geen –</option>'+data.h.map(h=>`<option${map[k]===h?' selected':''}>${h.replace(/</g,'&lt;')}</option>`).join('');
+s.onchange=()=>{if(s.value)map[k]=s.value;else delete map[k];run()};lb.appendChild(s);el.appendChild(lb)})}
+
+function build(){const m=map,g=new Map();
+data.rows.forEach(r=>{const k=m.lap?String(r[m.lap]).trim():'1';if(!g.has(k))g.set(k,[]);g.get(k).push(r)});
+laps=[];g.forEach((rs,k)=>{const f=rs[0];let t=NaN;
+const s=[m.s1,m.s2,m.s3].map(c=>c?pt(f[c]):NaN);
+if(m.time){const lt=/lap|ronde/i.test(m.time),a=pt(f[m.time]),z=pt(rs[rs.length-1][m.time]);t=(lt||rs.length==1||a==z)?a:z-a}
+if(!(t>0)&&s.every(isFinite))t=s[0]+s[1]+s[2];
+laps.push({n:k,t,s,p:m.pos?num(f[m.pos]):NaN,rs})});
+laps=laps.filter(l=>l.t>0)}
+
+function tel(l){const m=map;let th=l.rs.map(r=>num(r[m.thr])),br=l.rs.map(r=>num(r[m.brk]));
+const sc=a=>Math.max(...a.filter(isFinite))<=1.5?a.map(x=>x*100):a;
+if(m.thr)th=sc(th);if(m.brk)br=sc(br);
+const d=l.rs.map((r,i)=>m.dist?num(r[m.dist]):i),v=m.spd?l.rs.map(r=>num(r[m.spd])):[];
+let ac=m.acc?l.rs.map(r=>num(r[m.acc])):null,der=false;
+if(!ac&&v.length&&m.dist){der=true;ac=v.map((x,i)=>{if(!i)return 0;const ds=d[i]-d[i-1];return ds>0?((x/3.6)**2-(v[i-1]/3.6)**2)/(2*ds)/9.81:0})}
+return{d,v,th:m.thr?th:[],br:m.brk?br:[],ac,der}}
+
+function run(){build();const err=$('#err');
+if(laps.length<1){err.textContent='Geen rondetijden gevonden. Kies bij Herkende kolommen een kolom voor ronde en rondetijd.';return}
+err.textContent='';stats();analysis();charts1();
+const l=laps[0],has=(map.spd||map.thr||map.brk)&&laps.some(x=>x.rs.length>=5);
+$('#tel').classList.toggle('hide',!has);
+if(has){const tl=laps.filter(x=>x.rs.length>=5),best=tl.reduce((a,b)=>b.t<a.t?b:a);const sel=$('#lapsel');
+sel.innerHTML=tl.map(x=>`<option value="${x.n}"${x===best?' selected':''}>Ronde ${x.n} – ${fmt(x.t)}</option>`).join('');
+sel.onchange=telCharts;telCharts()}}
+
+function best(){return laps.reduce((a,b)=>b.t<a.t?b:a)}
+function sectBest(){return[0,1,2].map(i=>{const a=laps.map(l=>l.s[i]).filter(isFinite);return a.length?Math.min(...a):NaN})}
+
+function stats(){const b=best(),ts=laps.map(l=>l.t),a=avg(ts),sd=Math.sqrt(avg(ts.map(t=>(t-a)**2)));
+const sb=sectBest(),th=sb.every(isFinite)?sb[0]+sb[1]+sb[2]:NaN;
+const ps=laps.map(l=>l.p).filter(isFinite);
+const S=[['Beste ronde',fmt(b.t)+' (R'+b.n+')'],['Gemiddeld',fmt(a)],['Spreiding (σ)',sd.toFixed(3)+' s'],['Aantal ronden',laps.length]];
+if(isFinite(th))S.push(['Theoretisch beste',fmt(th)]);
+if(ps.length)S.push(['Positie',ps[0]+' → '+ps[ps.length-1]]);
+$('#stats').innerHTML=S.map(([k,v])=>`<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('')}
+
+function analysis(){const L=[],b=best(),ts=laps.map(l=>l.t),a=avg(ts),sd=Math.sqrt(avg(ts.map(t=>(t-a)**2)));
+L.push(`Snelste ronde is ronde ${b.n} (${fmt(b.t)}), ${(a-b.t).toFixed(3)} s sneller dan je gemiddelde.`);
+L.push(sd<0.4?`Je bent consistent: de rondetijden wijken gemiddeld maar ${sd.toFixed(2)} s af.`:`De rondetijden lopen uiteen (σ ${sd.toFixed(2)} s). Er zit winst in constantheid.`);
+if(laps.length>=4){const h=Math.floor(laps.length/2),x=avg(ts.slice(0,h)),y=avg(ts.slice(h));
+L.push(Math.abs(y-x)<0.05?'Tempo blijft over de race ongeveer gelijk.':y<x?`Tweede helft is gemiddeld ${(x-y).toFixed(2)} s per ronde sneller dan de eerste.`:`Tweede helft is gemiddeld ${(y-x).toFixed(2)} s per ronde langzamer dan de eerste.`)}
+const sb=sectBest();if(sb.every(isFinite)){const gaps=[0,1,2].map(i=>avg(laps.map(l=>l.s[i]).filter(isFinite))-sb[i]),w=gaps.indexOf(Math.max(...gaps));
+L.push(`Meeste tijd te winnen in sector ${w+1}: gemiddeld ${gaps[w].toFixed(2)} s boven je beste sector. Alle beste sectoren samen geven ${fmt(sb[0]+sb[1]+sb[2])}, ${(b.t-(sb[0]+sb[1]+sb[2])).toFixed(3)} s sneller dan je beste ronde.`)}
+const ps=laps.map(l=>l.p);if(ps.some(isFinite)){let ch=0;for(let i=1;i<ps.length;i++)if(ps[i]!==ps[i-1])ch++;
+const d=ps.find(isFinite)-ps.filter(isFinite).pop();
+L.push(`Positie: ${ps.find(isFinite)} → ${ps.filter(isFinite).pop()} (${d>0?d+' plaatsen gewonnen':d<0?-d+' plaatsen verloren':'geen netto verandering'}), ${ch} wisselingen.`)}
+if(map.spd){const v=laps.flatMap(l=>l.rs.map(r=>num(r[map.spd]))).filter(isFinite);if(v.length)L.push(`Topsnelheid: ${Math.max(...v).toFixed(0)}.`)}
+if(map.thr){const tl=laps.filter(x=>x.rs.length>=5),bl=tl.length?tl.reduce((a,b)=>b.t<a.t?b:a):best(),t=tel(bl);const v=t.th.filter(isFinite);if(v.length)L.push(`In ronde ${bl.n} sta je ${Math.round(v.filter(x=>x>=95).length/v.length*100)}% van de tijd vol op het gas.`)}
+$('#an').innerHTML=L.map(x=>`<li>${x}</li>`).join('')}
+
+function mk(host,id,h){const c=document.createElement('div');c.className='card chart';c.innerHTML=`<canvas id="${id}"></canvas><button class="cp noprint alt">Kopieer</button>`;
+c.querySelector('canvas').dataset.h=h;c.querySelector('button').onclick=e=>copy(id,e.target);host.appendChild(c)}
+
+function charts1(){const h=$('#c1');h.innerHTML='';h.className='charts'+(laps.some(l=>l.s.every(isFinite))||laps.some(l=>isFinite(l.p))?' two':'');charts=charts.filter(c=>c.t=='tel');
+mk(h,'ch1',260);add({id:'ch1',t:'lap',f:()=>plot('ch1','Rondetijden',[{p:laps.map((l,i)=>[+l.n||i+1,l.t]),c:'#0a0a0a',dots:1,hi:best()}],{xl:'ronde',fy:fmt})});
+if(laps.some(l=>l.s.every(isFinite))){mk(h,'ch2',260);add({id:'ch2',t:'lap',f:()=>bars('ch2','Sectortijden per ronde')})}
+if(laps.some(l=>isFinite(l.p))){mk(h,'ch3',260);add({id:'ch3',t:'lap',f:()=>plot('ch3','Positie per ronde',[{p:laps.map((l,i)=>[+l.n||i+1,l.p]).filter(p=>isFinite(p[1])),c:'#0a0a0a',dots:1,step:1}],{xl:'ronde',inv:1,int:1})})}
+draw()}
+
+function telCharts(){const l=laps.find(x=>x.n==$('#lapsel').value)||laps[0],t=tel(l),h=$('#c2');h.innerHTML='';
+h.className='charts';charts=charts.filter(c=>c.t!='tel');
+const xy=(a)=>t.d.map((d,i)=>[d,a[i]]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
+const zs=[];if(t.br.length){const th=20;let on=false,z;t.br.forEach((b,i)=>{if(b>th&&!on){on=true;z={i}}else if(b<=th&&on){on=false;z.j=i;zs.push(z)}});if(on){z.j=t.br.length-1;zs.push(z)}}
+const zl=zs.map(z=>({d:t.d[z.i],v0:t.v[z.i],v1:t.v.length?Math.min(...t.v.slice(z.i,z.j+1)):NaN}));
+$('#zc').classList.toggle('hide',!zl.length);
+$('#zones').innerHTML=zl.slice(0,12).map((z,i)=>`<div><b>${i+1}</b> bij ${Math.round(z.d)}${map.dist?' m':''}${isFinite(z.v0)?` · ${Math.round(z.v0)} → ${Math.round(z.v1)}`:''}</div>`).join('');
+if(t.v.length){mk(h,'ch4',260);add({id:'ch4',t:'tel',f:()=>plot('ch4','Snelheid met remmomenten – ronde '+l.n,[{p:xy(t.v),c:'#0a0a0a'},{p:zl.filter(z=>isFinite(z.v0)).map(z=>[z.d,z.v0]),c:'#a8cc00',dots:1,noline:1}],{xl:map.dist?'afstand':'sample'})})}
+if(t.th.length||t.br.length){mk(h,'ch5',260);add({id:'ch5',t:'tel',f:()=>plot('ch5','Gas en rem – ronde '+l.n,[t.th.length&&{p:xy(t.th),c:'#0a0a0a',name:'gas'},t.br.length&&{p:xy(t.br),c:'#a8cc00',fill:1,name:'rem'}].filter(Boolean),{xl:map.dist?'afstand':'sample',ymin:0,ymax:100})})}
+if(t.ac){mk(h,'ch6',260);add({id:'ch6',t:'tel',f:()=>plot('ch6','Acceleratie'+(t.der?' (afgeleid, g)':'')+' – ronde '+l.n,[{p:xy(t.ac),c:'#0a0a0a'}],{xl:map.dist?'afstand':'sample'})})}
+if(t.ac){const v=t.ac.filter(isFinite),a=document.createElement('li');if(v.length){const li=`Max acceleratie ${Math.max(...v).toFixed(2)}, max remvertraging ${Math.min(...v).toFixed(2)}${t.der?' g (afgeleid uit snelheid en afstand)':''} in ronde ${l.n}.`;$('#an').querySelectorAll('.acl').forEach(e=>e.remove());a.className='acl';a.textContent=li;$('#an').appendChild(a)}}
+draw()}
+
+function add(c){charts=charts.filter(x=>x.id!=c.id);charts.push(c)}
+function draw(){charts.forEach(c=>{if($('#'+c.id))c.f()})}
+
+function setup(id){const cv=$('#'+id),w=cv.parentElement.clientWidth-24,h=+cv.dataset.h,d=window.devicePixelRatio||1;
+cv.width=w*d;cv.height=h*d;cv.style.height=h+'px';const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);x.fillStyle='#fff';x.fillRect(0,0,w,h);return{x,w,h}}
+
+function head(x,title,series){x.fillStyle='#c6f000';x.fillRect(12,12,10,10);x.fillStyle='#0a0a0a';x.font='700 13px ui-sans-serif,system-ui,Arial';x.textAlign='left';x.fillText(title,28,22)}
+
+function plot(id,title,S,o={}){const{x,w,h}=setup(id),L=52,R=14,T=40,B=30;head(x,title);
+const pts=S.flatMap(s=>s.p);if(!pts.length)return;
+let x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0])),y0=o.ymin??Math.min(...pts.map(p=>p[1])),y1=o.ymax??Math.max(...pts.map(p=>p[1]));
+if(x1==x0)x1=x0+1;if(y1==y0){y1+=1;y0-=1}const pad=(y1-y0)*.08;if(o.ymin==null)y0-=pad;if(o.ymax==null)y1+=pad;
+const X=v=>L+(v-x0)/(x1-x0)*(w-L-R),Y=v=>o.inv?T+(v-y0)/(y1-y0)*(h-T-B):h-B-(v-y0)/(y1-y0)*(h-T-B);
+x.font='11px ui-monospace,Menlo,monospace';x.textAlign='right';x.strokeStyle='#e6e6e6';x.fillStyle='#6b6b6b';x.lineWidth=1;
+for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4,yy=Y(v);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(o.fy?o.fy(v):o.int?Math.round(v):v.toFixed(Math.abs(y1-y0)<5?2:0),L-6,yy+4)}
+x.textAlign='center';for(let i=0;i<=4;i++){const v=x0+(x1-x0)*i/4;x.fillText(Math.round(v),X(v),h-12)}
+if(o.xl){x.textAlign='right';x.fillText(o.xl,w-R,h-1)}
+S.forEach((s,k)=>{if(!s.noline){x.beginPath();s.p.forEach((p,i)=>{const px=X(p[0]),py=Y(p[1]);if(!i)x.moveTo(px,py);else{if(s.step)x.lineTo(px,Y(s.p[i-1][1]));x.lineTo(px,py)}});
+if(s.fill){x.lineTo(X(s.p[s.p.length-1][0]),Y(y0));x.lineTo(X(s.p[0][0]),Y(y0));x.closePath();x.fillStyle='rgba(198,240,0,.55)';x.fill();x.beginPath();s.p.forEach((p,i)=>i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1])))}
+x.strokeStyle=s.c;x.lineWidth=2;x.lineJoin='round';x.stroke()}
+if(s.dots)s.p.forEach(p=>{x.beginPath();x.arc(X(p[0]),Y(p[1]),s.noline?5:3,0,7);x.fillStyle=s.noline?s.c:'#0a0a0a';x.fill()});
+if(s.hi){const i=s.p.findIndex(p=>p[1]==s.hi.t);if(i>=0){x.beginPath();x.arc(X(s.p[i][0]),Y(s.p[i][1]),7,0,7);x.fillStyle='#c6f000';x.fill();x.lineWidth=2;x.strokeStyle='#0a0a0a';x.stroke()}}});
+const nm=S.filter(s=>s.name);if(nm.length){x.textAlign='right';let lx=w-R;x.font='11px ui-sans-serif,system-ui,Arial';nm.slice().reverse().forEach(s=>{x.fillStyle='#0a0a0a';x.fillText(s.name,lx,22);lx-=x.measureText(s.name).width+6;x.fillStyle=s.c;x.fillRect(lx-10,14,10,10);lx-=22})}}
+
+function bars(id,title){const{x,w,h}=setup(id),L=52,R=14,T=40,B=30;head(x,title);
+const ls=laps.filter(l=>l.s.every(isFinite));const tot=Math.max(...ls.map(l=>l.s[0]+l.s[1]+l.s[2])),mn=Math.min(...ls.map(l=>l.s[0]+l.s[1]+l.s[2]));
+const lo=Math.floor(mn*.0)+0,Y=v=>h-B-v/tot*(h-T-B),bw=Math.min(40,(w-L-R)/ls.length*.7),gap=(w-L-R)/ls.length;
+const cols=['#0a0a0a','#8a8a8a','#c6f000'];x.font='11px ui-monospace,Menlo,monospace';x.fillStyle='#6b6b6b';x.textAlign='center';
+ls.forEach((l,i)=>{let a=0;const cx=L+gap*(i+.5);l.s.forEach((s,k)=>{x.fillStyle=cols[k];x.fillRect(cx-bw/2,Y(a+s),bw,Y(a)-Y(a+s)-1);a+=s});x.fillStyle='#6b6b6b';x.fillText(isNaN(+l.n)?i+1:l.n,cx,h-12)});
+x.textAlign='right';[0,.5,1].forEach(f=>x.fillText(fmt(tot*f),L-6,Y(tot*f)+4));
+x.textAlign='left';['S1','S2','S3'].forEach((n,k)=>{x.fillStyle=cols[k];x.fillRect(w-R-120+k*40,14,10,10);x.fillStyle='#0a0a0a';x.fillText(n,w-R-106+k*40,23)})}
+
+async function copy(id,b){const t=b.textContent;try{const bl=await new Promise(r=>$('#'+id).toBlob(r));
+await navigator.clipboard.write([new ClipboardItem({'image/png':bl})]);b.textContent='Gekopieerd ✓'}catch(e){b.textContent='Kopiëren niet gelukt'}
+setTimeout(()=>b.textContent=t,1800)}
+
+function sample(){let s=7;const R=()=>(s=s*16807%2147483647)/2147483647;
+const C=[[600,80],[1400,110],[2300,70],[3000,130]],pos=[6,6,5,5,4,4,4,3,3,3],rows=['lap,lap_time,s1,s2,s3,position,distance,speed,throttle,brake'];
+const v=d=>{let x=250;C.forEach(([p,m])=>{const sg=d<p?90:170;x-=(250-m)*Math.exp(-(((d-p)/sg)**2))});return x};
+for(let l=1;l<=10;l++){const lt=93.2-Math.min(l,6)*.25+(R()-.5)*1.4,a=lt*.31+(R()-.5)*.3,b=lt*.37+(R()-.5)*.3,c=lt-a-b;
+for(let d=0;d<=3500;d+=50){const sl=v(d+10)-v(d),vv=v(d)+(R()-.5)*2,br=sl<-3?Math.min(100,-sl*8):0,th=br>0?0:Math.max(40,Math.min(100,60+sl*15));
+rows.push([l,lt.toFixed(3),a.toFixed(3),b.toFixed(3),c.toFixed(3),pos[l-1],d,vv.toFixed(1),th.toFixed(0),br.toFixed(0)].join(','))}}
+return rows.join('\n')}
+
+const LK=v=>{const s=String(v).trim(),n=Number(s.replace(',','.'));return s!==''&&isFinite(n)?String(n):s};
+function mergeByLap(T,notes){
+const sim=(a,b)=>{const A=new Set(a);return b.filter(x=>A.has(x)).length/new Set([...a,...b]).size};
+const dl=t=>{const kc=t.h.find(h=>/key/i.test(h)),v=kc?String(t.rows[0][kc]):'',m=v.match(/-([0-9]+)$/)||t.n.match(/^([0-9]+)[_ .-]/)||t.n.match(/(?:lap|ronde)[_ .-]?([0-9]+)/i);return m?m[1]:null};
+const TT=T.map(t=>{if(detect(t.h).lap)return t;const n=dl(t);return n?{n:t.n,h:[...t.h,'lap'],rows:t.rows.map(r=>({...r,lap:n}))}:t});
+const G=[];TT.forEach(t=>{const g=G.find(g=>sim(g.h,t.h)>=.6);if(g){g.rows=g.rows.concat(t.rows);g.f.push(t)}else G.push({h:t.h,f:[t],rows:t.rows.slice()})});
+if(G.length<2)return null;
+const lc=g=>detect(g.h).lap,keyed=G.filter(lc);if(!keyed.length)return null;
+const ms=keyed.map(g=>{const c=lc(g),M=new Map();g.rows.forEach(r=>{const k=LK(r[c]);if(!M.has(k))M.set(k,[]);M.get(k).push(r)});return{g,M}});
+const multi=ms.filter(x=>x.g.rows.length>x.M.size*1.5),single=ms.filter(x=>!multi.includes(x));
+const lead=ms.slice().sort((a,b)=>b.M.size-a.M.size)[0],order=[...lead.M.keys()];ms.forEach(x=>x.M.forEach((_,k)=>{if(!order.includes(k))order.push(k)}));
+const put=(o,r)=>{for(const k in r){if(k=='bestand')continue;let kk=k;if(kk in o)kk=k+'_2';if(!(kk in o))o[kk]=r[k]}};
+const rows=[];order.forEach(k=>{const base={};single.forEach(x=>{const a=x.M.get(k);if(a)put(base,a[0])});
+const mm=multi.map(x=>x.M.get(k)).filter(Boolean).sort((a,b)=>b.length-a.length);
+if(mm.length)mm[0].forEach(r=>{const o={...base};put(o,r);rows.push(o)});else rows.push(base)});
+G.filter(g=>!lc(g)).forEach(g=>{if(g.rows.length==rows.length)g.rows.forEach((r,i)=>put(rows[i],r));else notes.push(g.f.map(t=>t.n).join(', ')+' kon niet worden gekoppeld (geen rondekolom en een andere lengte)')});
+const hs=new Set();rows.forEach(r=>{for(const k in r)hs.add(k)});
+return{h:[...hs],rows}}
+async function loadFiles(fl){try{await loadFiles0(fl)}catch(e){$('#err').textContent='Samenvoegen mislukt: '+(e&&e.message?e.message:e)}}
+async function loadFiles0(fl){const err=$('#err'),info=$('#info'),notes=[],T=[];err.textContent='';info.textContent='';
+for(const f of fl){try{const t=await f.text(),d=['[','{'].includes(t.trim()[0])?parseJSON(t):parseCSV(t);if(!d.rows.length)throw new Error('geen rijen');T.push({n:f.name,h:d.h,rows:d.rows})}catch(e){notes.push(f.name+' overgeslagen: '+(e&&e.message?e.message:'niet te lezen'))}}
+if(!T.length){err.textContent=notes.join('. ')+'.';return}
+let d,key='';
+d=T.length>1?mergeByLap(T,notes):null;
+if(d){}else if(T.length==1)d={h:T[0].h,rows:T[0].rows};
+else{const sim=(a,b)=>{const A=new Set(a);return b.filter(x=>A.has(x)).length/new Set([...a,...b]).size};
+const G=[];T.forEach(t=>{const rs=t.rows.map(r=>({...r,bestand:t.n})),g=G.find(g=>sim(g.h,t.h)>=.6);if(g){g.rows=g.rows.concat(rs);g.f.push(t)}else G.push({h:t.h,f:[t],rows:rs})});
+const lc=g=>detect(g.h).lap;
+if(G.length==1){const g=G[0],c=lc(g);
+if(!c)key='bestand';
+else{const seen=new Set();let ov=false;g.f.forEach(t=>{const s=new Set(t.rows.map(r=>LK(r[c])));s.forEach(v=>{if(seen.has(v))ov=true});s.forEach(v=>seen.add(v))});
+if(ov){g.rows.forEach(r=>{r.ronde_label=r.bestand+' R'+LK(r[c])});key='ronde_label'}}
+d={h:[],rows:g.rows}}
+else{const by=G.slice().sort((a,b)=>b.rows.length-a.rows.length),base=by.find(lc)||by[0],bl=lc(base);
+G.filter(g=>g!==base).forEach(o=>{const ol=lc(o),nm=o.f.map(t=>t.n).join(', ');
+if(ol&&bl){const M=new Map();o.rows.forEach(r=>{const k=LK(r[ol]);if(!M.has(k))M.set(k,r)});base.rows=base.rows.map(r=>{const x=M.get(LK(r[bl]));if(!x)return r;const n={...r};for(const k in x)if(!(k in n))n[k]=x[k];return n})}
+else if(o.rows.length==base.rows.length)base.rows=base.rows.map((r,i)=>{const n={...r};for(const k in o.rows[i])if(!(k in n))n[k]=o.rows[i][k];return n});
+else notes.push(nm+' kon niet worden gekoppeld (geen rondekolom en een andere lengte)')});
+d={h:[],rows:base.rows}}}
+const hs=new Set();d.rows.forEach(r=>{for(const k in r)hs.add(k)});d.h=[...hs];
+if(d.h.length<2){err.textContent='Te weinig kolommen gevonden.';return}
+data=d;map=detect(d.h);if(key&&d.h.includes(key))map.lap=key;
+info.textContent=(T.length>1?T.length+' bestanden samengevoegd: '+T.map(t=>t.n).join(', ')+'. ':'')+(notes.length?notes.join('. ')+'.':'');
+$('#out').classList.remove('hide');drawMap();run();if(laps.length)info.textContent+=' Gevonden: '+laps.length+' ronden, '+d.rows.length+' rijen.'}
+const drop=$('#drop'),fi=$('#file');
+drop.onclick=()=>fi.click();
+fi.onchange=()=>fi.files.length&&loadFiles([...fi.files]);
+['dragover','dragenter'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('on')}));
+drop.addEventListener('drop',ev=>{const f=[...ev.dataTransfer.files];if(f.length)loadFiles(f)});
+$('#demo').onclick=()=>{$('#info').textContent='';load(sample())};
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(draw,120)});
+</script>
+</body>
+</html>
