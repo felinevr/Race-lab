@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Race Lab – motorsportanalyse</title>
-<meta name="claude:search" content="Race Lab is een pagina voor motorsportanalyse. Je uploadt een of meerdere CSV- of JSON-bestanden met rondetijden, sectortijden, posities, snelheid, gas en rem; de pagina herkent de kolommen zelf en tekent grafieken met een tekstuele analyse. Grafieken zijn te kopiëren of te printen. Wit met zwart en een beetje neongroen-geel, vergelijkbaar met een telemetrie-dashboard.">
+<meta name="claude:search" content="Race Lab is een pagina voor motorsportanalyse. Je uploadt een of meerdere CSV- of JSON-bestanden met rondetijden, sectortijden, posities, snelheid, gas en rem; de pagina herkent de kolommen zelf en tekent grafieken met een tekstuele analyse. Grafieken zijn te kopiëren of te printen. Met positiegegevens (x en y) toont de circuit-analyse een kaart met snelheid, gas, remzones, bochtanalyse en een ronde-afspeler. Een menu scheidt een startpagina, F1 race en Karts; de Karts-sectie leest CSV of TSV van AiM, Alfano, Unipro of generiek, met dashboard, telemetrie, rondevergelijking met delta-tijd, GPS-baan en inzichten. Wit met zwart en een beetje neongroen-geel, vergelijkbaar met een telemetrie-dashboard.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'></script>
 <style>
 :root{--ink:#0a0a0a;--mut:#6b6b6b;--line:#e6e6e6;--acc:#c6f000;--bg:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
@@ -46,10 +47,14 @@ ul.an li::before{content:"";position:absolute;left:0;top:15px;width:10px;height:
 .hide{display:none}
 @media(min-width:760px){.charts.two{grid-template-columns:1fr 1fr}}
 @media print{body{background:#fff}.noprint,.cp{display:none!important}.card{break-inside:avoid}main{padding:0}}
+.cgrid{display:grid;gap:14px;grid-template-columns:1fr}@media(min-width:820px){.cgrid{grid-template-columns:1.7fr 1fr}}.cmap{position:relative;border:1px solid var(--line);border-radius:12px;background:#fafafa;overflow:hidden}#cmap{width:100%;height:420px;display:block;touch-action:none;cursor:grab}.zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}.zoom button{padding:2px 11px}.leg{height:10px;border-radius:5px;margin:10px 0 3px}.ro{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:13px}.ro b{font:600 13px ui-monospace,Menlo,monospace;text-align:right}button.alt.on{background:var(--acc);color:#000}button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
+.nav{display:flex;gap:6px;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:env(safe-area-inset-top,0px);background:#fff;z-index:5;flex-wrap:wrap}.nav a{padding:6px 16px;border-radius:999px;text-decoration:none;color:var(--ink);font-weight:700}.nav a.on{background:var(--acc)}.home{min-height:60vh;display:flex;align-items:center;justify-content:center;padding:18px}.home h1{font-size:clamp(44px,13vw,120px)}.home.hide{display:none}.kt{border-collapse:collapse;width:100%;font-size:13px}.kt th,.kt td{border-top:1px solid var(--line);padding:6px 8px;text-align:left;white-space:nowrap}.kt th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}#kmap{width:100%;height:380px;display:block;touch-action:none;cursor:grab;border:1px solid var(--line);border-radius:12px}.kc{display:block;touch-action:pan-y}
 </style>
 </head>
 <body>
-<main>
+<nav class='nav noprint'><a href='#' data-v='home'>Home</a><a href='#f1' data-v='f1'>F1 race</a><a href='#karts' data-v='karts'>Karts</a></nav>
+<section id='v-home' class='home'><h1>RACE <span>LAB</span></h1></section>
+<main id='v-f1' class='view hide'>
 <h1>RACE <span>LAB</span></h1>
 <p class="sub">Upload een of meerdere CSV- of JSON-bestanden met je racegegevens. De kolommen worden automatisch herkend en omgezet in grafieken en een analyse.</p>
 
@@ -71,8 +76,27 @@ ul.an li::before{content:"";position:absolute;left:0;top:15px;width:10px;height:
 <div class="row noprint"><label>Ronde voor telemetrie: <select id="lapsel"></select></label></div>
 <div class="card hide" id="zc"><h2>Remzones</h2><div class="zones" id="zones"></div></div>
 <div class="charts" id="c2"></div>
+<div class='card' id='circ'><h2>Circuit analysis</h2><div id='cmsg' class='msg hide'></div>
+<div id='cwrap' class='hide'><div class='row noprint' id='cmodes'></div><div class='cgrid'><div><div class='cmap'><canvas id='cmap'></canvas><div class='zoom noprint'><button class='alt' data-z='1.4'>+</button><button class='alt' data-z='0.7'>−</button><button class='alt' data-z='0'>⟲</button></div></div><div id='legend'></div>
+<div class='row noprint'><button id='cplay'>▶ Afspelen</button><input type='range' id='cslide' min='0' max='1000' value='0' style='flex:1;min-width:140px'><select id='crate'><option value='0.25'>0.25×</option><option value='0.5'>0.5×</option><option value='1' selected>1×</option><option value='2'>2×</option><option value='4'>4×</option></select></div></div>
+<div><div class='stat' id='hov'><small>Beweeg over de kaart of druk op afspelen</small></div><div class='row noprint' id='cors'></div><div class='stat' id='cpan'></div><p class='sub' id='cna'></p></div></div></div></div>
 </div>
 <p class="sub noprint">Printen of opslaan als PDF: gebruik Export → PDF bij dit artifact.</p>
+</div>
+</main>
+<main id='v-karts' class='view hide'>
+<h1><span>KARTS</span></h1>
+<p class='sub'>Upload kart-telemetrie als CSV of TSV (ook in een ZIP) uit AiM, Alfano, Unipro of een ander systeem. Alleen kanalen die echt in het bestand staan worden getoond.</p>
+<div class='drop noprint' id='kdrop'><b>Kies of sleep kartdata</b><small>CSV, TSV of ZIP met zulke bestanden</small><input type='file' id='kfile' multiple class='hide' accept='.csv,.tsv,.txt,.zip,.xrk,.xrz,.alf,.alf2,.uni'></div>
+<div class='msg' id='kerr'></div><div class='sub' id='kinfo' style='margin:6px 0'></div>
+<div id='kout' class='hide'>
+<div class='card'><h2>Sessies</h2><div id='ksess'></div></div>
+<div class='card'><h2>Dashboard</h2><div class='stats' id='kstats'></div></div>
+<div class='card noprint'><h2>Rondes en weergave</h2><div class='row' id='klaps'></div><div class='row'><label>X-as: <select id='kx'><option value='d'>Afstand</option><option value='t'>Tijd</option></select></label><button class='alt' id='kreset'>Reset zoom</button></div><p class='sub'>Scroll of knijp om te zoomen, sleep om te verschuiven, dubbelklik om te resetten. Alle grafieken lopen synchroon.</p></div>
+<div class='card' id='kmapc'><h2>GPS-baan</h2><canvas id='kmap'></canvas><div id='kleg' class='sub'></div></div>
+<div class='charts' id='kch'></div>
+<div class='card hide' id='kcmp'><h2>Rondevergelijking</h2><div id='kct'></div><div class='charts' id='kdl'></div></div>
+<div class='card'><h2>Engineering insights</h2><ul class='an' id='kins'></ul></div>
 </div>
 </main>
 <script>
@@ -82,7 +106,7 @@ const KEYS=[['lap','Ronde',[/^(lap|ronde|lapnr|lap_?n(o|r|um(ber)?))$/i]],
 ['s1','Sector 1',[/^(s|sec|sect|sector)[ _]?1/i]],['s2','Sector 2',[/^(s|sec|sect|sector)[ _]?2/i]],['s3','Sector 3',[/^(s|sec|sect|sector)[ _]?3/i]],
 ['pos','Positie',[/^(pos|position|positie|place|rank)/i]],
 ['dist','Afstand',[/dist|afstand/i]],['spd','Snelheid',[/speed|snelheid|velocity|^v$|kmh|kph/i]],
-['thr','Gas',[/throttle|^gas|tps|^thr/i]],['brk','Rem',[/brake|brk|^rem/i]],['acc','Acceleratie',[/accel|^acc_?x$|^g[_ ]?(lon|long)|longg/i]]];
+['thr','Gas',[/throttle|^gas|tps|^thr/i]],['brk','Rem',[/brake|brk|^rem/i]],['acc','Acceleratie',[/accel|^acc_?x$|^g[_ ]?(lon|long)|longg/i]],['px','X-positie',[/^(x|gps_?x)$/i,/^(lon|lng|longitude)$/i]],['py','Y-positie',[/^(y|gps_?y)$/i,/^(lat|latitude)$/i]]];
 let data=null,map={},laps=[],charts=[];
 
 function parseCSV(t){t=t.replace(/^\uFEFF/,'');const f=t.split(/\r?\n/)[0];
@@ -204,10 +228,10 @@ if(t.v.length){mk(h,'ch4',260);add({id:'ch4',t:'tel',f:()=>plot('ch4','Snelheid 
 if(t.th.length||t.br.length){mk(h,'ch5',260);add({id:'ch5',t:'tel',f:()=>plot('ch5','Gas en rem – ronde '+l.n,[t.th.length&&{p:xy(t.th),c:'#0a0a0a',name:'gas'},t.br.length&&{p:xy(t.br),c:'#a8cc00',fill:1,name:'rem'}].filter(Boolean),{xl:map.dist?'afstand':'sample',ymin:0,ymax:100})})}
 if(t.ac){mk(h,'ch6',260);add({id:'ch6',t:'tel',f:()=>plot('ch6','Acceleratie'+(t.der?' (afgeleid, g)':'')+' – ronde '+l.n,[{p:xy(t.ac),c:'#0a0a0a'}],{xl:map.dist?'afstand':'sample'})})}
 if(t.ac){const v=t.ac.filter(isFinite),a=document.createElement('li');if(v.length){const li=`Max acceleratie ${Math.max(...v).toFixed(2)}, max remvertraging ${Math.min(...v).toFixed(2)}${t.der?' g (afgeleid uit snelheid en afstand)':''} in ronde ${l.n}.`;$('#an').querySelectorAll('.acl').forEach(e=>e.remove());a.className='acl';a.textContent=li;$('#an').appendChild(a)}}
-draw()}
+draw();circ(l,t)}
 
 function add(c){charts=charts.filter(x=>x.id!=c.id);charts.push(c)}
-function draw(){charts.forEach(c=>{if($('#'+c.id))c.f()})}
+function draw(){charts.forEach(c=>{if($('#'+c.id))c.f()});cdraw()}
 
 function setup(id){const cv=$('#'+id),w=cv.parentElement.clientWidth-24,h=+cv.dataset.h,d=window.devicePixelRatio||1;
 cv.width=w*d;cv.height=h*d;cv.style.height=h+'px';const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);x.fillStyle='#fff';x.fillRect(0,0,w,h);return{x,w,h}}
@@ -294,6 +318,185 @@ if(d.h.length<2){err.textContent='Te weinig kolommen gevonden.';return}
 data=d;map=detect(d.h);if(key&&d.h.includes(key))map.lap=key;
 info.textContent=(T.length>1?T.length+' bestanden samengevoegd: '+T.map(t=>t.n).join(', ')+'. ':'')+(notes.length?notes.join('. ')+'.':'');
 $('#out').classList.remove('hide');drawMap();run();if(laps.length)info.textContent+=' Gevonden: '+laps.length+' ronden, '+d.rows.length+' rijen.'}
+let C=null,V={k:1,x:0,y:0},PF=0,PL=0,AN=0,AI=0,HV=-1,SEL=-1,MODE='spd';
+const NA='niet beschikbaar',ok=a=>a&&a.length>0,lerp=(a,b,f)=>a.map((c,i)=>Math.round(c+(b[i]-c)*f));
+const SC=f=>{f=Math.max(0,Math.min(1,f||0));return 'rgb('+(f<.5?lerp([40,90,230],[250,205,0],f*2):lerp([250,205,0],[225,30,30],f*2-1))+')'},SECC=['#0a0a0a','#8a8a8a','#9fd000'];
+function circ(l,t){C=null;cstop();const msg=$('#cmsg'),wr=$('#cwrap');
+const px=map.px?l.rs.map(r=>num(r[map.px])):[],py=map.py?l.rs.map(r=>num(r[map.py])):[],fin=px.map((v,i)=>isFinite(v)&&isFinite(py[i])),n=px.length;
+if(fin.filter(Boolean).length<10){wr.classList.add('hide');msg.classList.remove('hide');msg.innerHTML='Geen positiegegevens gevonden voor ronde '+l.n+'. Voor een nauwkeurige circuitkaart zijn per telemetriepunt X- en Y-coordinaten (of GPS latitude/longitude) nodig, samen met distance. Koppel ze eventueel bij Herkende kolommen (X-positie, Y-positie).';return}
+msg.classList.add('hide');wr.classList.remove('hide');
+let el=null;for(const h of ['time_2','time']){if(!data.h.includes(h))continue;let v=l.rs.map(r=>num(r[h]));if(v.every(isFinite)&&Math.max(...v)>Math.min(...v)){if(Math.max(...v)>1000)v=v.map(a=>a/1000);el=v.map(a=>a-v[0]);break}}
+const sm=t.v.map((_,i)=>{let s=0,c=0;for(let j=i-2;j<=i+2;j++)if(isFinite(t.v[j])){s+=t.v[j];c++}return c?s/c:NaN});
+const sec=el&&isFinite(l.s[0])&&isFinite(l.s[1])?el.map(a=>a<l.s[0]?0:a<l.s[0]+l.s[1]?1:2):null;
+const cr=[];if(ok(sm)){const w=Math.max(3,Math.round(n/50)),mx=Math.max(...sm.filter(isFinite));for(let i=w;i<n-w;i++){if(!isFinite(sm[i]))continue;let m=true;for(let j=i-w;j<=i+w;j++)if(sm[j]<sm[i]){m=false;break}if(!m)continue;let a=i,b=i;while(a>0&&sm[a-1]>=sm[a])a--;while(b<n-1&&sm[b+1]>=sm[b])b++;if(Math.min(sm[a],sm[b])-sm[i]<Math.max(15,mx*.08))continue;if(cr.length&&i-cr[cr.length-1].i<=w)continue;cr.push({i,a,b})}}
+const bz=[];if(ok(t.br)){let on=false,z=0;t.br.forEach((b,i)=>{if(b>20&&!on){on=true;z=i}else if(!(b>20)&&on){on=false;bz.push([z,i-1])}});if(on)bz.push([z,n-1])}
+const xs=px.filter((v,i)=>fin[i]),ys=py.filter((v,i)=>fin[i]),vv=t.v.filter(isFinite);
+C={l,t,n,px,py,fin,el,sec,cr,bz,cx:(Math.min(...xs)+Math.max(...xs))/2,cy:(Math.min(...ys)+Math.max(...ys))/2,rx:Math.max(...xs)-Math.min(...xs)||1,ry:Math.max(...ys)-Math.min(...ys)||1,vmin:vv.length?Math.min(...vv):0,vmax:vv.length?Math.max(...vv):1,bin:new Set(t.br.filter(isFinite)).size<=2};
+const av={spd:ok(vv),thr:ok(t.th),brk:ok(t.br),sec:!!sec};if(!av[MODE])MODE=Object.keys(av).find(k=>av[k])||'spd';
+$('#cmodes').innerHTML=[['spd','Snelheid'],['thr','Gas'],['brk','Rem'],['sec','Sectoren']].map(([k,nm])=>`<button class='alt${k==MODE?' on':''}' data-m='${k}'${av[k]?'':' disabled title="Niet beschikbaar in je data"'}>${nm}</button>`).join('');
+$('#cors').innerHTML=cr.map((c,i)=>`<button class='alt' data-c='${i}'>T${i+1}</button>`).join('');
+const miss=[!av.spd&&'snelheid',!av.thr&&'gas',!av.brk&&'rem',!ok(t.ac)&&'acceleratie',!av.sec&&'sectorindeling (tijd per sector en tijd binnen de ronde nodig)',!cr.length&&'bochten (snelheid nodig)'].filter(Boolean);
+$('#cna').textContent=(miss.length?'Niet beschikbaar in je data: '+miss.join(', ')+'. ':'')+'Bochtnummers (T) zijn automatisch bepaald uit snelheidsminima, het zijn niet de officiele bochtnummers.';
+V={k:1,x:0,y:0};SEL=-1;HV=-1;AI=0;PF=0;$('#cslide').value=0;leg();$('#cpan').textContent=cr.length?'Selecteer een bocht op de kaart of in de lijst voor de bochtanalyse.':'Geen bochten gedetecteerd.';ro(0,'Start van de ronde');cdraw()}
+function col(i){const t=C.t;if(MODE=='spd')return SC((t.v[i]-C.vmin)/((C.vmax-C.vmin)||1));if(MODE=='thr'){const v=t.th[i];return !isFinite(v)?'#bbb':v<5?'#cfcfcf':v>=95?'#18a957':'hsl('+(30+v)+' 90% 48%)'}if(MODE=='brk'){const v=t.br[i];return !(v>5)?'#d0d0d0':C.bin?'#d6007a':'rgba(214,0,122,'+(.3+.7*v/100)+')'}return SECC[C.sec[i]]}
+function leg(){if(!C)return;const h=(g,a,b)=>`<div class='leg' style='background:${g}'></div><div class='ro'><span>${a}</span><span style='text-align:right'>${b}</span></div>`;
+$('#legend').innerHTML=MODE=='spd'?h('linear-gradient(90deg,rgb(40,90,230),rgb(250,205,0),rgb(225,30,30))',Math.round(C.vmin)+' km/h (laag)',Math.round(C.vmax)+' km/h (hoog)'):MODE=='thr'?h('linear-gradient(90deg,#cfcfcf 0 6%,hsl(35 90% 48%) 6%,hsl(125 90% 48%) 90%,#18a957 90%)','0% geen gas','gedeeltelijk, vol gas vanaf 95%'):MODE=='brk'?`<p class='sub'><b style='color:#d6007a'>■</b> remmen${C.bin?' (alleen aan/uit, remintensiteit '+NA+')':' (intensiteit via kleurdichtheid)'}. Roze stippen = begin remzone.</p>`:`<p class='sub'><b>■</b> S1 <b style='color:#8a8a8a'>■</b> S2 <b style='color:#9fd000'>■</b> S3</p>`}
+function cdraw(){if(!C)return;const cv=$('#cmap'),w=cv.clientWidth,h=420,dp=window.devicePixelRatio||1;if(!w)return;cv.width=w*dp;cv.height=h*dp;const x=cv.getContext('2d');x.setTransform(dp,0,0,dp,0,0);
+const sc=Math.min((w-60)/C.rx,(h-60)/C.ry);C.w=w;C.h=h;C.P=i=>[w/2+(C.px[i]-C.cx)*sc*V.k+V.x,h/2-(C.py[i]-C.cy)*sc*V.k+V.y];C.sc=sc;
+const L=(a,b,c,wd)=>{x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);x.strokeStyle=c;x.lineWidth=wd;x.lineCap='round';x.stroke()},Q=[];for(let i=0;i<C.n;i++)Q.push(C.fin[i]?C.P(i):null);
+const seg=(c,wd,f)=>{for(let i=1;i<C.n;i++)if(Q[i]&&Q[i-1])L(Q[i-1],Q[i],f?f(i):c,wd)};
+seg('#e2e2e2',13);if(SEL>=0){const c=C.cr[SEL];for(let i=c.a+1;i<=c.b;i++)if(Q[i]&&Q[i-1])L(Q[i-1],Q[i],'#c6f000',13)}
+seg(0,7,col);
+C.bz.forEach(z=>{const p=Q[z[0]];if(p){x.beginPath();x.arc(p[0],p[1],6,0,7);x.fillStyle='#d6007a';x.fill();x.lineWidth=2;x.strokeStyle='#fff';x.stroke()}});
+if(Q[0]){x.fillStyle='#0a0a0a';x.fillRect(Q[0][0]-5,Q[0][1]-5,10,10)}
+C.cr.forEach((c,k)=>{const p=Q[c.i];if(!p)return;x.beginPath();x.arc(p[0],p[1],11,0,7);x.fillStyle=k==SEL?'#c6f000':'#0a0a0a';x.fill();x.fillStyle=k==SEL?'#0a0a0a':'#fff';x.font='700 10px ui-sans-serif,Arial';x.textAlign='center';x.fillText(k+1,p[0],p[1]+3.5)});
+const mk=(i,c,r)=>{const p=Q[i];if(p){x.beginPath();x.arc(p[0],p[1],r,0,7);x.fillStyle=c;x.fill();x.lineWidth=2.5;x.strokeStyle='#0a0a0a';x.stroke()}};if(HV>=0)mk(HV,'#fff',7);mk(AI,'#c6f000',8)}
+function ro(i,pre){if(!C)return;const t=C.t,f=(v,u,d)=>isFinite(v)?v.toFixed(d||0)+u:NA;
+$('#hov').innerHTML=`<small>${pre}</small><div class='ro'><span>Afstand</span><b>${map.dist?f(t.d[i],' m'):NA}</b><span>Snelheid</span><b>${ok(t.v)?f(t.v[i],' km/h'):NA}</b><span>Gas</span><b>${ok(t.th)?f(t.th[i],'%'):NA}</b><span>Rem</span><b>${ok(t.br)?f(t.br[i],'%'):NA}</b>${C.el?`<span>Tijd</span><b>${fmt(C.el[i])}</b>`:''}${ok(t.ac)?`<span>Acceleratie</span><b>${f(t.ac[i],'',2)}</b>`:''}</div>`}
+function selC(k){SEL=k;const c=C.cr[k],t=C.t,i=c.i,a=c.a,b=c.b,f=(v,u)=>isFinite(v)?v.toFixed(0)+u:NA,s=(r,p,q)=>r.slice(p,q+1).filter(isFinite),av=r=>r.reduce((x,y)=>x+y,0)/r.length;
+const br=ok(t.br)?s(t.br,a,i):[],th=ok(t.th)?s(t.th,a,b):[],ac=ok(t.ac)?s(t.ac,a,b):[],mb=br.length?Math.max(...br):0,bi=ok(t.br)?t.br.slice(a,i+1).findIndex(v=>v>20):-1;
+const R=[['Bocht','T'+(k+1)],['Instuursnelheid',ok(t.v)?f(t.v[a],' km/h'):NA],['Minimumsnelheid',ok(t.v)?f(t.v[i],' km/h'):NA],['Uitrijsnelheid',ok(t.v)?f(t.v[b],' km/h'):NA],
+['Remgedrag',br.length?(mb>20?'remt'+(map.dist&&bi>=0?' vanaf '+Math.round(t.d[a+bi])+' m':'')+(C.bin?' (aan/uit)':', max '+Math.round(mb)+'%'):'niet geremd'):NA],
+['Gas',th.length?'gem. '+Math.round(av(th))+'%, vol gas '+Math.round(th.filter(v=>v>=95).length/th.length*100)+'% van de tijd':NA],
+['Acceleratie',ac.length?'max '+Math.max(...ac).toFixed(2)+' / min '+Math.min(...ac).toFixed(2)+(t.der?' g (afgeleid)':''):NA],['Tijd in bocht',C.el?(C.el[b]-C.el[a]).toFixed(2)+' s':NA]];
+$('#cpan').innerHTML='<div class=ro>'+R.map(([q,v])=>`<span>${q}</span><b>${v}</b>`).join('')+'</div>';[...$('#cors').children].forEach(e=>e.classList.toggle('on',+e.dataset.c==k));
+V.k=5;V.x=-(C.px[i]-C.cx)*C.sc*5;V.y=(C.py[i]-C.cy)*C.sc*5;cdraw()}
+function zoomAt(f,mx,my){const ex=mx-C.w/2,ey=my-C.h/2,k=Math.max(.6,Math.min(40,V.k*f)),r=k/V.k;V.x=ex-(ex-V.x)*r;V.y=ey-(ey-V.y)*r;V.k=k;cdraw()}
+function near(mx,my,r){let b=-1,bd=r;for(let i=0;i<C.n;i++){if(!C.fin[i])continue;const p=C.P(i),d=Math.hypot(p[0]-mx,p[1]-my);if(d<bd){bd=d;b=i}}return b}
+function pset(f){PF=f;$('#cslide').value=f*1000;let i=0;if(C.el){const tt=f*C.el[C.n-1];while(i<C.n-1&&C.el[i+1]<=tt)i++}else i=Math.round(f*(C.n-1));AI=i;ro(i,'Afspelen');cdraw()}
+function cstop(){PL=0;cancelAnimationFrame(AN);const b=$('#cplay');if(b)b.textContent='▶ Afspelen'}
+function cgo(){if(!C)return;if(PL){cstop();return}PL=1;$('#cplay').textContent='⏸ Pauze';if(PF>=1)PF=0;let last=performance.now();const T=C.el?C.el[C.n-1]:C.l.t;
+const step=now=>{if(!PL)return;PF+=(now-last)/1000*(+$('#crate').value)/T;last=now;if(PF>=1){pset(1);cstop();return}pset(PF);AN=requestAnimationFrame(step)};AN=requestAnimationFrame(step)}
+{const cv=$('#cmap');let dr=null;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);dr={x:e.clientX,y:e.clientY,m:0}};
+cv.onpointermove=e=>{if(!C)return;if(dr&&e.buttons){const dx=e.clientX-dr.x,dy=e.clientY-dr.y;dr.m+=Math.abs(dx)+Math.abs(dy);dr.x=e.clientX;dr.y=e.clientY;V.x+=dx;V.y+=dy;cdraw();return}const r=cv.getBoundingClientRect(),i=near(e.clientX-r.left,e.clientY-r.top,26);HV=i;if(i>=0)ro(i,'Geselecteerd punt');cdraw()};
+cv.onpointerup=e=>{if(!C||!dr)return;const m=dr.m;dr=null;if(m<5){const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,k=C.cr.findIndex(c=>{const p=C.P(c.i);return Math.hypot(p[0]-mx,p[1]-my)<16});if(k>=0)selC(k);else{const i=near(mx,my,30);if(i>=0){HV=i;ro(i,'Geselecteerd punt');cdraw()}}}};
+cv.onwheel=e=>{if(!C)return;e.preventDefault();const r=cv.getBoundingClientRect();zoomAt(e.deltaY<0?1.2:1/1.2,e.clientX-r.left,e.clientY-r.top)};
+$('.zoom').onclick=e=>{const b=e.target.closest('button');if(!b||!C)return;const z=+b.dataset.z;if(!z){V={k:1,x:0,y:0};cdraw()}else zoomAt(z,C.w/2,C.h/2)};
+$('#cmodes').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled||!C)return;MODE=b.dataset.m;[...$('#cmodes').children].forEach(x=>x.classList.toggle('on',x==b));leg();cdraw()};
+$('#cors').onclick=e=>{const b=e.target.closest('button');if(b&&C)selC(+b.dataset.c)};
+$('#cplay').onclick=cgo;$('#cslide').oninput=e=>{if(C){cstop();pset(e.target.value/1000)}}}
+/* ===== Karts ===== */
+const KS=[],KP=['#0a0a0a','#d6007a','#2e6bd6','#18a957','#e67e22','#8e44ad','#1aa6b7','#9fd000'];
+let KA=-1,KSEL=[],KX='d',KZ={a:null,b:null,h:null},KID=1,KV={k:1,x:0,y:0};
+const KCH=[['speed','Speed','km/h','#0a0a0a'],['rpm','RPM','rpm','#d6007a'],['thr','Throttle','%','#18a957'],['brk','Brake','','#c0392b'],['gLon','Acceleration / Longitudinal G','g','#2e6bd6'],['gLat','Lateral G','g','#8e44ad'],['eng','Engine temp','°C','#e67e22'],['water','Water temp','°C','#1aa6b7'],['egt','Exhaust temp','°C','#a0522d'],['steer','Steering','°','#555']];
+const KM={lapt:/lap.?time|laptijd|rondetijd/i,lap:/^(lap|lap ?(n[or]|num(ber)?)|ronde)$/i,t:/^(time|timestamp|tijd|elapsed|t)$/i,d:/dist|afstand/i,lat:/^(gps[ _]?)?lat(itude)?$/i,lon:/^(gps[ _]?)?(lon|lng|long(itude)?)$/i,rpm:/rpm|engine ?speed/i,speed:/speed|snelheid|^v$/i,thr:/throttle|^tps|^thr/i,brk:/brake|brk/i,gLat:/lat.?acc|g[ _]?lat|lateral/i,gLon:/lon.?acc|g[ _]?lon|long.?acc|longitudinal/i,eng:/^(eng|engine|cht|cyl|head).*temp|^cht|eng.?temp/i,water:/water|coolant|h2o/i,egt:/exhaust|egt/i,steer:/steer|stuur/i};
+const kmed=a=>{const s=a.filter(isFinite).sort((x,y)=>x-y);return s.length?s[s.length>>1]:NaN},kmx=a=>a.reduce((p,q)=>q>p?q:p,-Infinity),kmn=a=>a.reduce((p,q)=>q<p?q:p,Infinity),kmean=a=>a.length?a.reduce((p,q)=>p+q,0)/a.length:NaN,ksd=m=>{const a=kmean(m);return Math.sqrt(kmean(m.map(x=>(x-a)**2)))},esc=v=>String(v).replace(/[<>&']/g,'');
+const kS=id=>KS.find(s=>s.id==id),kL=(s,n)=>s&&s.laps.find(l=>l.n==n),kbest=s=>{const b=s.laps.filter(l=>l.ok).sort((x,y)=>x.t-y.t)[0]||s.laps[0];return b&&b.n},kname=it=>{const s=kS(it.s);return (KS.length>1?s.name+' ':'')+'L'+it.l};
+function kparse(tx){if(tx.charCodeAt(0)==65279)tx=tx.slice(1);if(tx.indexOf(String.fromCharCode(0))>=0)return null;
+const ls=tx.split(String.fromCharCode(10)).map(l=>l.trim()).filter(l=>l);if(ls.length<5)return null;
+const T=String.fromCharCode(9),Q=String.fromCharCode(34),dl=[T,';',','].map(c=>[c,ls.slice(0,60).reduce((a,l)=>a+l.split(c).length-1,0)]).sort((a,b)=>b[1]-a[1])[0][0];
+const R=ls.map(l=>l.split(dl).map(c=>c.split(Q).join('').trim()));const nm=r=>r.filter(c=>c!==''&&isFinite(num(c))).length/r.length;
+let d=-1;for(let i=1;i<R.length-2;i++)if(R[i].length>=3&&nm(R[i])>=.7&&nm(R[i+1])>=.7&&nm(R[i+2])>=.7){d=i;break}
+if(d<1)return null;let h=d-1,u=[];
+if(h>0&&R[h].every(c=>c.length<=8)&&R[h].some(c=>/[%°/]|^(s|ms|m|km|g|rpm|bar|deg|c|v)$/i.test(c))&&R[h-1].length>=R[h].length*.8&&nm(R[h-1])<.3){u=R[h];h--}
+return{meta:R.slice(0,h).map(r=>r.join(' ')).join(' '),head:R[h],units:u,data:R.slice(d).filter(r=>r.length>=3)}}
+function kdet(m){let mf='Generic CSV';if(/(^|[^a-z])aim([^a-z]|$)|mychron|racestudio/i.test(m))mf='AiM';else if(/alfano/i.test(m))mf='Alfano';else if(/unipro/i.test(m))mf='Unipro';const x=m.match(/mychron ?[0-9a-z]*|alfano ?[0-9a-z]*|unipro ?[0-9a-z]*/i);return{mf,md:x?x[0]:''}}
+function kbuild(fn,tx){const P=kparse(tx);if(!P)throw new Error('geen tabel met numerieke telemetrie gevonden (onbekend formaat of geen tekstbestand)');
+const ix={};for(const k in KM){const i=P.head.findIndex((x,j)=>KM[k].test(x)&&!Object.values(ix).includes(j));if(i>=0)ix[k]=i}
+const col=k=>ix[k]==null?null:P.data.map(r=>num(r[ix[k]])),uu=k=>(P.units[ix[k]]||'').toLowerCase();
+let t=col('t'),d=col('d'),sp=col('speed'),der=false;
+if(t){const df=[];for(let i=1;i<Math.min(t.length,300);i++)df.push(t[i]-t[i-1]);const md=kmed(df);if(uu('t')=='ms'||(uu('t')!='s'&&md>=5))t=t.map(a=>a/1000)}
+if(d&&/^km/.test(uu('d')))d=d.map(a=>a*1000);if(sp&&uu('speed')=='m/s')sp=sp.map(a=>a*3.6);
+if(!d&&sp&&t){der=true;d=[0];for(let i=1;i<t.length;i++)d.push(d[i-1]+(sp[i]||0)/3.6*(t[i]-t[i-1]))}
+if(!t&&!d)throw new Error('geen tijd- of afstandskolom gevonden');
+const ch={t,d,speed:sp};['lat','lon','rpm','thr','brk','gLat','gLon','eng','water','egt','steer'].forEach(k=>ch[k]=col(k));
+for(const k in ch)if(!ch[k]||!ch[k].some(isFinite))delete ch[k];
+if(!Object.keys(ch).some(k=>k!='t'&&k!='d'))throw new Error('geen herkenbare telemetriekanalen gevonden');
+const lp=col('lap'),lapc=lp||Array(P.data.length).fill(1),lt=col('lapt'),ms=kdet(P.meta+' '+P.head.join(' ')+' '+fn),laps=[],g=new Map();
+lapc.forEach((v,i)=>{if(!isFinite(v))return;if(!g.has(v))g.set(v,[]);g.get(v).push(i)});
+const dtm=ch.t?kmed(ch.t.slice(1,300).map((a,i)=>a-ch.t[i])):NaN;
+g.forEach((ids,k)=>{const a=ids[0],b=ids[ids.length-1];let tm=lt?pt(P.data[a][ix.lapt]):NaN,est=false;if(!(tm>0)&&ch.t){tm=ch.t[b]-ch.t[a]+dtm;est=true}laps.push({n:k,a,b,t:tm,est})});
+const m2=kmed(laps.map(l=>l.t));laps.forEach(l=>{l.ok=l.t>0&&(laps.length<3||(l.t>=.8*m2&&l.t<=1.5*m2))});
+if(!laps.length)throw new Error('geen rondes gevonden');
+return{id:KID++,name:fn.replace(/[.][^.]*$/,''),mf:ms.mf,md:ms.md,fn,ch,laps,der,hasLap:!!lp}}
+function ksave(){try{localStorage.setItem('karts_v1',JSON.stringify(KS.map(s=>({...s,ch:Object.fromEntries(Object.entries(s.ch).map(([k,a])=>[k,a.map(v=>isFinite(v)?+v.toFixed(k=='lat'||k=='lon'?6:3):null)]))}))))}catch(e){$('#kinfo').textContent='Sessies konden niet in de browser worden bewaard (opslag vol of niet beschikbaar).'}}
+function kinit(){try{JSON.parse(localStorage.getItem('karts_v1')||'[]').forEach(s=>{for(const k in s.ch)s.ch[k]=s.ch[k].map(v=>v==null?NaN:v);KS.push(s);KID=Math.max(KID,s.id+1)});if(KS.length){KA=0;ksel0();krender()}}catch(e){}}
+function ksel0(){const s=KS[KA];KSEL=s?[{s:s.id,l:kbest(s)}]:[];KZ={a:null,b:null,h:null}}
+async function kload(files){const notes=[];let added=0;$('#kerr').textContent='';
+for(const f of files){const nm=f.name,ext=(nm.split('.').pop()||'').toLowerCase();
+try{if(['xrk','xrz','alf','alf2','uni'].includes(ext))throw new Error('.'+ext+' is een binair, propriëtair formaat. Zonder officiele specificatie of parser kan het niet betrouwbaar worden gelezen, dus het is niet geïmporteerd. Exporteer de sessie als CSV of TSV vanuit de software van de fabrikant (RaceStudio, Alfano, Unipro) en upload die.');
+if(ext=='zip'){if(!window.JSZip)throw new Error('de ZIP-bibliotheek kon niet worden geladen');const z=await JSZip.loadAsync(await f.arrayBuffer()),es=Object.values(z.files).filter(e=>!e.dir),good=es.filter(e=>/[.](csv|tsv|txt)$/i.test(e.name));
+if(!good.length)throw new Error('de ZIP bevat geen leesbare CSV/TSV-bestanden (gevonden: '+(es.map(e=>e.name).join(', ')||'leeg')+')');
+es.filter(e=>!good.includes(e)).forEach(e=>notes.push(nm+' > '+e.name+' overgeslagen (niet ondersteund formaat)'));
+for(const e of good){try{KS.push(kbuild(e.name.split('/').pop(),await e.async('string')));added++}catch(x){notes.push(nm+' > '+e.name+': '+x.message)}}}
+else{KS.push(kbuild(nm,await f.text()));added++}}catch(x){notes.push(nm+': '+x.message)}}
+if(added){KA=KS.length-1;ksel0();ksave();krender()}
+$('#kerr').textContent=added?'':notes.join(' · ');$('#kinfo').textContent=added?added+' sessie(s) geïmporteerd.'+(notes.length?' Let op: '+notes.join(' · '):''):''}
+function kxs(s,l,ax){const c=s.ch[ax]?ax:(ax=='d'?'t':'d'),a=s.ch[c];return a?a.slice(l.a,l.b+1).map(v=>v-a[l.a]):null}
+function kser(it,key){const s=kS(it.s),l=kL(s,it.l);if(!l||!s.ch[key])return null;const x=kxs(s,l,KX);return x&&{x,y:s.ch[key].slice(l.a,l.b+1),name:kname(it)}}
+function kflags(s,l){const sl=a=>a.slice(l.a,l.b+1);let br=null,ac=null,tag='gemeten';if(s.ch.brk){const m=kmx(s.ch.brk.filter(isFinite)),th=m>1.5?m*.2:.2;br=sl(s.ch.brk).map(v=>v>th)}else if(s.ch.gLon){tag='berekend: lengte-G < -0,4 (aanname: eenheid g)';br=sl(s.ch.gLon).map(v=>v<-.4)}if(s.ch.gLon)ac=sl(s.ch.gLon).map(v=>v>.25);return{br,ac,tag}}
+function kon(s,l){const F=kflags(s,l),o=[];o.tag=F.tag;if(!F.br||!s.ch.d)return o;let on=false;F.br.forEach((b,i)=>{if(b&&!on){on=true;o.push(s.ch.d[l.a+i]-s.ch.d[l.a])}else if(!b)on=false});return o}
+function kip(X,Y,v){let lo=0,hi=X.length-1;if(v<X[0]||v>X[hi])return NaN;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=v)lo=m;else hi=m}const dx=X[hi]-X[lo];return dx>0?Y[lo]+(Y[hi]-Y[lo])*(v-X[lo])/dx:Y[lo]}
+function kdelta(ia,ib){const g=it=>{const s=kS(it.s),l=kL(s,it.l);return s&&l&&s.ch.t&&s.ch.d?{d:s.ch.d.slice(l.a,l.b+1).map(v=>v-s.ch.d[l.a]),t:s.ch.t.slice(l.a,l.b+1).map(v=>v-s.ch.t[l.a])}:null},A=g(ia),B=g(ib);if(!A||!B)return null;const mx=Math.min(A.d[A.d.length-1],B.d[B.d.length-1]),x=[],y=[];for(let d=0;d<=mx;d+=5){x.push(d);y.push(kip(B.d,B.t,d)-kip(A.d,A.t,d))}return{x,y}}
+function knear(X,v){let b=-1,bd=1e18;for(let i=0;i<X.length;i++){const d=Math.abs(X[i]-v);if(d<bd){bd=d;b=i}}return b}
+function kplot(cv){const p=cv.__p;if(!p||!cv.parentElement.clientWidth)return;const w=cv.parentElement.clientWidth-24,h=p.h||200,dp=window.devicePixelRatio||1,L=48,R=12,T=32,B=22;cv.width=w*dp;cv.height=h*dp;cv.style.height=h+'px';cv.style.width=w+'px';const x=cv.getContext('2d');x.setTransform(dp,0,0,dp,0,0);x.fillStyle='#fff';x.fillRect(0,0,w,h);
+const all=p.S.flatMap(s=>s.x).filter(isFinite);if(!all.length)return;const dmin=kmn(all),dmax=kmx(all),fr=p.free;let a=fr||KZ.a==null?dmin:KZ.a,b=fr||KZ.b==null?dmax:KZ.b;if(b<=a){a=dmin;b=dmax}p.g={w,L,R,a,b,dmin,dmax};
+const ys=[];p.S.forEach(s=>s.x.forEach((v,i)=>{if(v>=a&&v<=b&&isFinite(s.y[i]))ys.push(s.y[i])}));let y0=ys.length?kmn(ys):0,y1=ys.length?kmx(ys):1;if(y1==y0){y1+=1;y0-=1}const pd=(y1-y0)*.08;y0-=pd;y1+=pd;
+const X=v=>L+(v-a)/(b-a)*(w-L-R),Y=v=>h-B-(v-y0)/(y1-y0)*(h-T-B);
+x.fillStyle='#c6f000';x.fillRect(10,12,10,10);x.fillStyle='#0a0a0a';x.font='700 12px ui-sans-serif,Arial';x.textAlign='left';x.fillText(p.title,26,21);
+x.font='11px ui-monospace,Menlo,monospace';x.strokeStyle='#e6e6e6';x.fillStyle='#6b6b6b';x.textAlign='right';
+for(let i=0;i<=3;i++){const v=y0+(y1-y0)*i/3,yy=Y(v);x.beginPath();x.moveTo(L,yy);x.lineTo(w-R,yy);x.stroke();x.fillText(v.toFixed(y1-y0<5?2:0),L-5,yy+4)}
+x.textAlign='center';for(let i=0;i<=4;i++){const v=a+(b-a)*i/4;x.fillText(Math.round(v*10)/10,X(v),h-6)}
+if(p.zero&&y0<0&&y1>0){x.strokeStyle='#999';x.beginPath();x.moveTo(L,Y(0));x.lineTo(w-R,Y(0));x.stroke()}
+x.save();x.beginPath();x.rect(L,T,w-L-R,h-T-B);x.clip();
+p.S.forEach(s=>{x.beginPath();let on=false;s.x.forEach((v,i)=>{if(!isFinite(v)||!isFinite(s.y[i])){on=false;return}const px=X(v),py=Y(s.y[i]);if(!on){x.moveTo(px,py);on=true}else x.lineTo(px,py)});x.strokeStyle=s.c;x.lineWidth=1.6;x.stroke()});x.restore();
+if(!fr&&KZ.h!=null&&KZ.h>=a&&KZ.h<=b){const hx=X(KZ.h);x.strokeStyle='#0a0a0a';x.setLineDash([3,3]);x.beginPath();x.moveTo(hx,T);x.lineTo(hx,h-B);x.stroke();x.setLineDash([]);let tx=w-R;x.textAlign='right';
+[...p.S].reverse().forEach(s=>{const i=knear(s.x,KZ.h),v=s.y[i];if(i<0||!isFinite(v))return;const tt=s.name+' '+v.toFixed(Math.abs(v)<10?2:1);x.fillStyle=s.c;x.fillText(tt,tx,21);tx-=x.measureText(tt).width+14;x.beginPath();x.arc(X(s.x[i]),Y(v),3.5,0,7);x.fill()})}}
+function kbind(cv){if(cv.__p.free)return;const mx=e=>{const r=cv.getBoundingClientRect(),g=cv.__p.g;return g?g.a+(e.clientX-r.left-g.L)/(g.w-g.L-g.R)*(g.b-g.a):0};let dr=null;
+cv.addEventListener('wheel',e=>{const g=cv.__p.g;if(!g)return;e.preventDefault();const c=mx(e),f=e.deltaY<0?.8:1.25;KZ.a=Math.max(g.dmin,c-(c-g.a)*f);KZ.b=Math.min(g.dmax,c+(g.b-c)*f);kdraw()},{passive:false});
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);dr=e.clientX};
+cv.onpointermove=e=>{const g=cv.__p.g;if(!g)return;if(dr!=null&&e.buttons){const dx=(e.clientX-dr)/(g.w-g.L-g.R)*(g.b-g.a);dr=e.clientX;let a=g.a-dx,b=g.b-dx;if(a<g.dmin){b+=g.dmin-a;a=g.dmin}if(b>g.dmax){a-=b-g.dmax;b=g.dmax}KZ.a=a;KZ.b=b}KZ.h=mx(e);kdraw()};
+cv.onpointerup=()=>{dr=null};cv.ondblclick=()=>{KZ.a=KZ.b=null;kdraw()};cv.onpointerleave=()=>{KZ.h=null;kdraw()}}
+function kdraw(){document.querySelectorAll('.kc').forEach(kplot);kmapdraw()}
+function kcharts(){const host=$('#kch');host.innerHTML='';KCH.forEach(([k,nm,u,c])=>{const S=KSEL.map((it,i)=>{const r=kser(it,k);return r&&{...r,c:KSEL.length>1?KP[i%8]:c}}).filter(Boolean);if(!S.length)return;const card=document.createElement('div');card.className='card chart';card.innerHTML=`<canvas class='kc'></canvas>`;host.appendChild(card);const cv=card.firstChild;cv.__p={title:nm+(u?' ('+u+')':'')+' vs '+(KX=='d'?'distance':'time'),S};kbind(cv)})}
+function kcmp(){const c=$('#kcmp');if(KSEL.length<2){c.classList.add('hide');return}c.classList.remove('hide');const ref=kL(kS(KSEL[0].s),KSEL[0].l);
+const rows=KSEL.map((it,i)=>{const s=kS(it.s),l=kL(s,it.l);if(!l)return '';const sl=k=>s.ch[k]?s.ch[k].slice(l.a,l.b+1).filter(isFinite):[],sp=sl('speed'),rp=sl('rpm'),on=kon(s,l),dt=l.t-ref.t;
+return `<tr><td><b style='color:${KP[i%8]}'>■</b> ${esc(kname(it))}</td><td>${fmt(l.t)}${l.est?'*':''}</td><td>${i?(dt>=0?'+':'')+dt.toFixed(3):'ref'}</td><td>${sp.length?kmx(sp).toFixed(1):NA}</td><td>${sp.length?kmn(sp).toFixed(1):NA}</td><td>${rp.length?kmx(rp).toFixed(0):NA}</td><td>${on.length?on.slice(0,5).map(Math.round).join(', ')+' m ('+on.tag+')':NA}</td></tr>`});
+$('#kct').innerHTML=`<div style='overflow-x:auto'><table class='kt'><tr><th>Ronde</th><th>Rondetijd</th><th>Delta</th><th>Max snelheid</th><th>Min snelheid</th><th>Max RPM</th><th>Rempunten</th></tr>${rows.join('')}</table></div><p class='sub'>* rondetijd berekend uit tijdstempels. Remzones en acceleratiezones staan ook op de GPS-baan.</p>`;
+const h=$('#kdl');h.innerHTML='';const S=[];KSEL.slice(1).forEach((it,i)=>{const d=kdelta(KSEL[0],it);if(d)S.push({...d,c:KP[(i+1)%8],name:kname(it)})});
+if(!S.length){h.innerHTML=`<p class='sub'>Delta-tijd niet beschikbaar: afstand en tijd zijn beide nodig in elke geselecteerde ronde.</p>`;return}
+const card=document.createElement('div');card.className='card chart';card.innerHTML=`<canvas class='kc'></canvas>`;h.appendChild(card);card.firstChild.__p={title:'Delta-tijd t.o.v. '+kname(KSEL[0])+' (s, plus = langzamer) vs distance',S,zero:1,free:1,h:220}}
+function kbin(s,V,key,NB,f){const len=Math.min(...V.map(l=>s.ch.d[l.b]-s.ch.d[l.a])),B=Array.from({length:NB},()=>V.map(()=>[]));V.forEach((l,j)=>{for(let i=l.a;i<=l.b;i++){const b=Math.floor((s.ch.d[i]-s.ch.d[l.a])/len*NB),v=s.ch[key][i];if(b>=0&&b<NB&&isFinite(v))B[b][j].push(v)}});return{len,r:B.map(bl=>bl.filter(a=>a.length).map(f))}}
+function kins(){const s=KS[KA],out=[],V=s.laps.filter(l=>l.ok),T=(c,x)=>out.push(`<li><b>${c}:</b> ${x}</li>`);
+if(V.length>=2){const ts=V.map(l=>l.t);T(V.some(l=>l.est)?'Berekend':'Gemeten',`rondetijdspreiding σ = ${ksd(ts).toFixed(3)} s over ${V.length} geldige ronden (beste ${fmt(Math.min(...ts))}, gemiddeld ${fmt(kmean(ts))}).`)}else T('Info','te weinig geldige ronden voor consistentie-analyse.');
+const best=V.slice().sort((x,y)=>x.t-y.t)[0];
+if(best&&V.length>=2&&s.ch.d&&s.ch.t){const NB=10,len=s.ch.d[best.b]-s.ch.d[best.a],loss=Array(NB).fill(0);let cnt=0;
+V.forEach(l=>{if(l===best)return;const dl=kdelta({s:s.id,l:best.n},{s:s.id,l:l.n});if(!dl)return;cnt++;const N=dl.x.length-1;for(let b=0;b<NB;b++)loss[b]+=dl.y[Math.floor(N*(b+1)/NB)]-dl.y[Math.floor(N*b/NB)]});
+if(cnt)loss.map((v,b)=>({b,v:v/cnt})).sort((x,y)=>y.v-x.v).slice(0,3).filter(z=>z.v>.01).forEach(z=>T('Berekend',`gemiddeld ${z.v.toFixed(3)} s verlies t.o.v. je beste ronde (R${best.n}) tussen ${Math.round(len*z.b/NB)} en ${Math.round(len*(z.b+1)/NB)} m.`))}
+if(V.length>=3&&s.ch.d){if(s.ch.thr){const k=kmx(s.ch.thr.filter(isFinite))<=1.5?100:1,q=kbin(s,V,'thr',20,kmean);q.r.map((m,b)=>({b,sd:m.length>=3?ksd(m)*k:0})).sort((x,y)=>y.sd-x.sd).slice(0,2).filter(z=>z.sd>12).forEach(z=>T('Gemeten',`wisselend gaspedaal (σ ${z.sd.toFixed(0)} procentpunt tussen ronden) bij ${Math.round(q.len*z.b/20)}-${Math.round(q.len*(z.b+1)/20)} m.`))}
+if(s.ch.speed){const q=kbin(s,V,'speed',20,a=>kmn(a));q.r.map((m,b)=>({b,rg:m.length>=3?kmx(m)-kmn(m):0})).sort((x,y)=>y.rg-x.rg).slice(0,2).filter(z=>z.rg>3).forEach(z=>T('Gemeten',`minimumsnelheid varieert ${z.rg.toFixed(1)} km/h tussen ronden bij ${Math.round(q.len*z.b/20)}-${Math.round(q.len*(z.b+1)/20)} m.`))}}
+const O=V.map(l=>kon(s,l));if(O.length>=2&&O[0].length&&O.every(o=>o.length==O[0].length))O[0].map((_,j)=>{const v=O.map(o=>o[j]);return{j,r:kmx(v)-kmn(v)}}).sort((x,y)=>y.r-x.r).slice(0,2).filter(z=>z.r>10).forEach(z=>T(O[0].tag.startsWith('gemeten')?'Gemeten':'Berekend',`remzone ${z.j+1}: het remmoment verschilt tot ${z.r.toFixed(0)} m tussen ronden (${O[0].tag}).`));
+if(s.ch.gLon&&V.length>=2){const m=V.map(l=>kmx(s.ch.gLon.slice(l.a,l.b+1).filter(isFinite)));if(kmx(m)-kmn(m)>.1)T('Gemeten',`maximale acceleratie (lengte-G) varieert van ${kmn(m).toFixed(2)} tot ${kmx(m).toFixed(2)} tussen ronden.`)}
+T('Let op','dit zijn observaties uit telemetrie. Er worden geen conclusies getrokken over kartopstelling of mechanische problemen. Berekend = afgeleid uit tijdstempels, afstand of drempelwaarden.');$('#kins').innerHTML=out.join('')}
+function kstats(){const s=KS[KA],V=s.laps.filter(l=>l.ok),ts=V.map(l=>l.t),S=[['Rondes',s.laps.length+(V.length<s.laps.length?' ('+V.length+' geldig)':'')]];
+if(ts.length)S.push(['Beste ronde',fmt(Math.min(...ts))],['Gemiddeld',fmt(kmean(ts))],['Langzaamste',fmt(Math.max(...ts))],['Consistentie (σ)',ksd(ts).toFixed(3)+' s']);
+if(s.ch.speed){const v=s.ch.speed.filter(isFinite);S.push(['Gem. snelheid',kmean(v).toFixed(1)+' km/h'],['Max snelheid',kmx(v).toFixed(1)+' km/h'])}if(s.ch.rpm)S.push(['Max RPM',kmx(s.ch.rpm.filter(isFinite)).toFixed(0)]);
+$('#kstats').innerHTML=S.map(([a,b])=>`<div class='stat'><small>${a}</small><b>${b}</b></div>`).join('')+(s.laps.some(l=>l.est)?`<p class='sub' style='grid-column:1/-1'>Rondetijden zijn berekend uit tijdstempels (geen rondetijdkanaal in het bestand). Sectortijden: niet beschikbaar.</p>`:'')}
+function ksess(){$('#ksess').innerHTML=KS.map((s,i)=>{const nm=Object.keys(s.ch).filter(k=>!['t','d','lat','lon'].includes(k)).map(k=>(KCH.find(c=>c[0]==k)||[0,k])[1]).concat(s.ch.t?['Time']:[],s.ch.d?['Distance'+(s.der?' (berekend)':'')]:[],s.ch.lat&&s.ch.lon?['GPS']:[]).join(', ');
+return `<div class='row' style='align-items:center;border-top:1px solid var(--line);padding-top:8px'><button class='alt${i==KA?' on':''}' data-a='${i}'>${i==KA?'Actief':'Kies'}</button><input value='${esc(s.name)}' data-r='${i}' style='border:1.5px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;min-width:120px'><small>${esc(s.mf)}${s.md?' · '+esc(s.md):''} · ${s.laps.length} ronden</small><label class='noprint'><input type='checkbox' data-c='${i}'${KSEL.some(x=>x.s==s.id&&x.l==kbest(s))?' checked':''}> beste ronde vergelijken</label><button class='alt' data-x='${i}'>Verwijder</button><small style='flex-basis:100%'>Kanalen: ${esc(nm)}</small></div>`}).join('')}
+function klaps(){const s=KS[KA];$('#klaps').innerHTML=s.laps.map(l=>`<button class='alt${KSEL.some(x=>x.s==s.id&&x.l==l.n)?' on':''}' data-l='${l.n}'${l.ok?'':` title='Uitgesloten van statistiek (afwijkende duur)'`}>R${l.n} · ${fmt(l.t)}${l.est?'*':''}${l.ok?'':' ⚠'}</button>`).join('')}
+function krender(){$('#kout').classList.toggle('hide',!KS.length);if(!KS.length)return;ksess();kstats();klaps();kcharts();kcmp();kins();kdraw()}
+function kmapdraw(){const cv=$('#kmap'),s=KS[KA];if(!s)return;const w=cv.clientWidth,h=380;if(!w)return;const dp=window.devicePixelRatio||1;cv.width=w*dp;cv.height=h*dp;const x=cv.getContext('2d');x.setTransform(dp,0,0,dp,0,0);x.fillStyle='#fafafa';x.fillRect(0,0,w,h);
+const its=KSEL.map(it=>({it,s:kS(it.s)})).filter(o=>o.s&&o.s.ch.lat&&o.s.ch.lon&&kL(o.s,o.it.l));
+if(!its.length){x.fillStyle='#6b6b6b';x.font='13px ui-sans-serif,Arial';x.textAlign='center';x.fillText(s.ch.lat?'Selecteer een ronde met GPS-data':'Geen GPS-data in deze sessie. Voor de baanreconstructie zijn GPS latitude en longitude nodig.',w/2,h/2);$('#kleg').textContent='';return}
+const P=its.map(o=>{const l=kL(o.s,o.it.l);return{o,l,la:o.s.ch.lat.slice(l.a,l.b+1),lo:o.s.ch.lon.slice(l.a,l.b+1)}}),f=P[0],kx=Math.cos(kmean(f.la.filter(isFinite))*Math.PI/180);
+const xs=[],ys=[];P.forEach(p=>p.la.forEach((v,i)=>{if(isFinite(v)&&isFinite(p.lo[i])){xs.push(p.lo[i]*kx);ys.push(v)}}));const x0=kmn(xs),x1=kmx(xs),y0=kmn(ys),y1=kmx(ys),sc=Math.min((w-50)/((x1-x0)||1),(h-50)/((y1-y0)||1));
+const Q=(lo,la)=>[w/2+(lo*kx-(x0+x1)/2)*sc*KV.k+KV.x,h/2-(la-(y0+y1)/2)*sc*KV.k+KV.y];
+const seg=(p,i,c,wd)=>{if(![p.la[i],p.la[i-1],p.lo[i],p.lo[i-1]].every(isFinite))return;const a=Q(p.lo[i-1],p.la[i-1]),b=Q(p.lo[i],p.la[i]);x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);x.strokeStyle=c;x.lineWidth=wd;x.lineCap='round';x.stroke()};
+const sp=f.o.s.ch.speed?f.o.s.ch.speed.slice(f.l.a,f.l.b+1):null,F=kflags(f.o.s,f.l),vn=sp?kmn(sp.filter(isFinite)):0,vx=sp?kmx(sp.filter(isFinite)):1;
+for(let i=1;i<f.la.length;i++){if(F.br&&F.br[i])seg(f,i,'#d6007a',13);else if(F.ac&&F.ac[i])seg(f,i,'#18a957',13)}
+for(let i=1;i<f.la.length;i++)seg(f,i,sp?SC((sp[i]-vn)/((vx-vn)||1)):'#0a0a0a',5);
+P.slice(1).forEach((p,j)=>{for(let i=1;i<p.la.length;i++)seg(p,i,KP[(j+1)%8],2)});
+$('#kleg').innerHTML=(sp?`Racelijn van ${esc(kname(its[0].it))} gekleurd op snelheid: blauw ${Math.round(vn)} km/h, geel gemiddeld, rood ${Math.round(vx)} km/h. `:'Geen snelheidskanaal: lijn zonder snelheidskleur. ')+(F.br?`<b style='color:#d6007a'>■</b> remzone (${F.tag}) `:'Remzones: niet beschikbaar (geen rem- of lengte-G-kanaal). ')+(F.ac?`<b style='color:#18a957'>■</b> acceleratiezone (lengte-G > 0,25, berekend). `:'Acceleratiezones: niet beschikbaar. ')+(P.length>1?'Overige geselecteerde ronden staan als dunne gekleurde lijnen eroverheen.':'')}
+{const cv=$('#kmap');let dr=null;cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);dr=[e.clientX,e.clientY]};cv.onpointermove=e=>{if(dr&&e.buttons){KV.x+=e.clientX-dr[0];KV.y+=e.clientY-dr[1];dr=[e.clientX,e.clientY];kmapdraw()}};cv.onpointerup=()=>{dr=null};cv.ondblclick=()=>{KV={k:1,x:0,y:0};kmapdraw()};
+cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect(),ex=e.clientX-r.left-r.width/2,ey=e.clientY-r.top-190,k=Math.max(.6,Math.min(40,KV.k*(e.deltaY<0?1.2:1/1.2))),q=k/KV.k;KV.x=ex-(ex-KV.x)*q;KV.y=ey-(ey-KV.y)*q;KV.k=k;kmapdraw()},{passive:false})}
+{const kd=$('#kdrop');kd.onclick=()=>$('#kfile').click();$('#kfile').onchange=e=>kload([...e.target.files]).then(()=>{e.target.value=''});
+['dragover','dragenter'].forEach(e=>kd.addEventListener(e,ev=>{ev.preventDefault();kd.classList.add('on')}));['dragleave','drop'].forEach(e=>kd.addEventListener(e,ev=>{ev.preventDefault();kd.classList.remove('on')}));kd.addEventListener('drop',ev=>{const f=[...ev.dataTransfer.files];if(f.length)kload(f)});
+$('#klaps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=KS[KA],n=+b.dataset.l,i=KSEL.findIndex(x=>x.s==s.id&&x.l==n);if(i>=0)KSEL.splice(i,1);else KSEL.push({s:s.id,l:n});KZ={a:null,b:null,h:null};krender()};
+$('#kx').onchange=e=>{KX=e.target.value;KZ={a:null,b:null,h:null};krender()};$('#kreset').onclick=()=>{KZ={a:null,b:null,h:null};KV={k:1,x:0,y:0};kdraw()};
+$('#ksess').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a!=null){KA=+b.dataset.a;ksel0();krender()}else if(b.dataset.x!=null){const i=+b.dataset.x,id=KS[i].id;KS.splice(i,1);KSEL=KSEL.filter(x=>x.s!=id);if(KA>=KS.length)KA=KS.length-1;if(KS.length&&!KSEL.length)ksel0();ksave();krender()}};
+$('#ksess').onchange=e=>{const t=e.target;if(t.dataset.r!=null){KS[+t.dataset.r].name=t.value;ksave()}else if(t.dataset.c!=null){const s=KS[+t.dataset.c],n=kbest(s),j=KSEL.findIndex(x=>x.s==s.id&&x.l==n);if(j>=0)KSEL.splice(j,1);else KSEL.push({s:s.id,l:n});krender()}}}
 const drop=$('#drop'),fi=$('#file');
 drop.onclick=()=>fi.click();
 fi.onchange=()=>fi.files.length&&loadFiles([...fi.files]);
@@ -301,7 +504,9 @@ fi.onchange=()=>fi.files.length&&loadFiles([...fi.files]);
 ['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('on')}));
 drop.addEventListener('drop',ev=>{const f=[...ev.dataTransfer.files];if(f.length)loadFiles(f)});
 $('#demo').onclick=()=>{$('#info').textContent='';load(sample())};
-let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(draw,120)});
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{draw();kdraw()},120)});
+function route(){const v=location.hash.slice(1),k=v=='f1'||v=='karts'?v:'home';['home','f1','karts'].forEach(n=>$('#v-'+n).classList.toggle('hide',n!=k));document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.v==k));if(k=='f1')draw();if(k=='karts')kdraw()}
+addEventListener('hashchange',route);kinit();route();
 </script>
 </body>
 </html>
